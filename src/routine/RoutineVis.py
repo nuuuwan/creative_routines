@@ -23,21 +23,25 @@ from .Routine import Routine
 # Colour palette – extend as needed
 # ---------------------------------------------------------------------------
 TYPE_COLORS: dict = {
-    'sleep': '#ffffff',
+    'sleep': '#F0F0F0',
     'leisure': '#F0A030',
     'deepwork': '#6fae72',
     'exercise': '#3bc3d8',
-    'work': '#b7dec5',
+    'work': '#AAAAAA',
     'food': '#E07060',
 }
 DEFAULT_COLOR = '#CCCCCC'
-BG_COLOR = '#F2F2F2'
+BG_COLOR = '#EBEBEB'
 
 # ---------------------------------------------------------------------------
 # Ring geometry
 # ---------------------------------------------------------------------------
 R_OUTER = 1.00  # outer radius of the ring
-R_INNER = 0.62  # inner radius of the ring
+R_INNER = 0.65  # inner radius of the ring
+# hour-boundary cuts go from the outer edge inward by this fraction of
+# ring depth
+HOUR_CUT_DEPTH = 0.30
+R_CUT = R_OUTER - HOUR_CUT_DEPTH * (R_OUTER - R_INNER)  # ≈ 0.895
 R_LABEL = 1.22  # radial distance for label anchor
 MARGIN = 1.80  # axis limits ± MARGIN
 
@@ -80,7 +84,7 @@ class RoutineVis:
                 hour_to_item[h % 24] = item
                 h += 1
 
-        # ---- draw one wedge per hour ----------------------------------
+        # ---- draw filled wedges (no per-cell edge lines) -------------
         for h in range(24):
             theta2 = self._hour_to_deg(h)  # start of hour (larger angle)
             theta1 = self._hour_to_deg(h + 1)  # end   of hour (smaller angle)
@@ -97,70 +101,53 @@ class RoutineVis:
                 theta2=theta2,
                 width=R_OUTER - R_INNER,
                 facecolor=color,
-                edgecolor='white',
-                linewidth=0.8,
+                edgecolor='none',
+                linewidth=0,
                 zorder=2,
             )
             ax.add_patch(wedge)
 
-        # ---- thicker white lines at segment boundaries ---------------
-        boundaries = set()
+        # ---- cuts: outer-only notch for each hour, full for segments -
+        seg_boundaries: set = set()
         for item in routine.items:
-            boundaries.add(item.start)
-            boundaries.add(item.end)
-        for b in boundaries:
-            angle_rad = math.radians(self._hour_to_deg(b))
-            x1, y1 = R_INNER * math.cos(angle_rad), R_INNER * math.sin(
-                angle_rad
+            seg_boundaries.add(int(item.start) % 24)
+            seg_boundaries.add(int(item.end) % 24)
+
+        for h in range(24):
+            angle_rad = math.radians(self._hour_to_deg(h))
+            cos_a = math.cos(angle_rad)
+            sin_a = math.sin(angle_rad)
+            if h in seg_boundaries:
+                # full-width cut through the whole ring
+                x1, y1 = R_INNER * cos_a, R_INNER * sin_a
+                x2, y2 = R_OUTER * cos_a, R_OUTER * sin_a
+                ax.plot([x1, x2], [y1, y2], color='white', lw=2.5, zorder=6)
+            else:
+                # short outer-only notch (top 30% of ring depth)
+                x1, y1 = R_CUT * cos_a, R_CUT * sin_a
+                x2, y2 = R_OUTER * cos_a, R_OUTER * sin_a
+                ax.plot([x1, x2], [y1, y2], color='white', lw=1.5, zorder=6)
+
+        # ---- outer ring boundary circle ------------------------------
+        ax.add_patch(
+            Circle(
+                (0, 0),
+                R_OUTER,
+                facecolor='none',
+                edgecolor='#BBBBBB',
+                linewidth=1.2,
+                zorder=7,
             )
-            x2, y2 = R_OUTER * math.cos(angle_rad), R_OUTER * math.sin(
-                angle_rad
-            )
-            ax.plot([x1, x2], [y1, y2], color='white', lw=2.0, zorder=3)
-
-        # ---- labels for each segment ---------------------------------
-        for item in routine.items:
-            duration = item.end - item.start
-            if duration < 1:  # skip tiny slivers
-                continue
-            mid_hour = (item.start + item.end) / 2.0
-            mid_deg = self._hour_to_deg(mid_hour)
-            mid_rad = math.radians(mid_deg)
-            cos_a, sin_a = math.cos(mid_rad), math.sin(mid_rad)
-
-            # short radial connector line
-            lx0, ly0 = (R_OUTER + 0.03) * cos_a, (R_OUTER + 0.03) * sin_a
-            lx1, ly1 = (R_LABEL - 0.03) * cos_a, (R_LABEL - 0.03) * sin_a
-            ax.plot([lx0, lx1], [ly0, ly1], color='#999999', lw=0.7, zorder=3)
-
-            lx, ly = R_LABEL * cos_a, R_LABEL * sin_a
-            ha = 'left' if cos_a >= 0 else 'right'
-            va = 'center'
-            if sin_a > 0.85:
-                va = 'bottom'
-            elif sin_a < -0.85:
-                va = 'top'
-
-            ax.text(
-                lx,
-                ly,
-                item.details,
-                ha=ha,
-                va=va,
-                fontsize=9,
-                fontstyle='italic',
-                color='#333333',
-                zorder=5,
-            )
+        )
 
         # ---- inner white circle (portrait area) ----------------------
         ax.add_patch(
             Circle(
                 (0, 0),
-                R_INNER - 0.01,
+                R_INNER,
                 facecolor='white',
-                edgecolor='#CCCCCC',
-                linewidth=1.0,
+                edgecolor='#BBBBBB',
+                linewidth=0.8,
                 zorder=4,
             )
         )
@@ -181,22 +168,34 @@ class RoutineVis:
                 clip = Circle((0, 0), r_img, transform=ax.transData)
                 im_obj.set_clip_path(clip)
             except Exception:
-                pass  # image loading is best-effort
+                pass
 
-        # ---- hour tick marks on outer edge ---------------------------
-        for h in range(24):
-            angle_rad = math.radians(self._hour_to_deg(h))
-            is_major = h % 6 == 0
-            r1 = R_OUTER
-            r2 = R_OUTER + (0.05 if is_major else 0.025)
-            x1, y1 = r1 * math.cos(angle_rad), r1 * math.sin(angle_rad)
-            x2, y2 = r2 * math.cos(angle_rad), r2 * math.sin(angle_rad)
-            ax.plot(
-                [x1, x2],
-                [y1, y2],
-                color='#888888',
-                lw=(1.5 if is_major else 0.6),
-                zorder=3,
+        # ---- labels (no connector lines) -----------------------------
+        for item in routine.items:
+            if item.end - item.start < 1:
+                continue
+            mid_hour = (item.start + item.end) / 2.0
+            mid_rad = math.radians(self._hour_to_deg(mid_hour))
+            cos_a, sin_a = math.cos(mid_rad), math.sin(mid_rad)
+
+            lx, ly = R_LABEL * cos_a, R_LABEL * sin_a
+            ha = 'left' if cos_a >= 0 else 'right'
+            va = 'center'
+            if sin_a > 0.85:
+                va = 'bottom'
+            elif sin_a < -0.85:
+                va = 'top'
+
+            ax.text(
+                lx,
+                ly,
+                item.details,
+                ha=ha,
+                va=va,
+                fontsize=10,
+                fontstyle='italic',
+                color='#333333',
+                zorder=5,
             )
 
         # ---- title ---------------------------------------------------
@@ -206,18 +205,18 @@ class RoutineVis:
             routine.name,
             ha='right',
             va='top',
-            fontsize=14,
+            fontsize=16,
             fontweight='bold',
             transform=ax.transAxes,
         )
         if routine.subtitle:
             ax.text(
                 0.98,
-                0.91,
+                0.90,
                 routine.subtitle,
                 ha='right',
                 va='top',
-                fontsize=10,
+                fontsize=12,
                 style='italic',
                 color='#555555',
                 transform=ax.transAxes,
