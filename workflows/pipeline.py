@@ -5,8 +5,8 @@ import os
 from src.routine import Routine, RoutineItem, RoutineVis
 
 MY = Routine(
-    name='Wolfgang Amadeus Mozart',
-    subtitle='Vienna, c. 1781',
+    name='Nuwan I. Senaratna',
+    subtitle='2026',
     items=[
         # "am up again at six" → compose late into the night
         RoutineItem(start=0, end=6, type='sleep', details='Sleep'),
@@ -14,7 +14,7 @@ MY = Routine(
             start=6,
             end=7,
             type='leisure',
-            details='Wake up and drink turmeric, ginger and lime with water',
+            details='Wake up. Hydrate.',
         ),
         RoutineItem(
             start=7,
