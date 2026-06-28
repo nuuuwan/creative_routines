@@ -23,11 +23,11 @@ from .Routine import Routine
 # Colour palette – extend as needed
 # ---------------------------------------------------------------------------
 TYPE_COLORS: dict = {
-    'sleep': '#F0F0F0',
+    'sleep': '#ffffff',
     'leisure': '#F0A030',
     'deepwork': '#6fae72',
     'exercise': '#3bc3d8',
-    'work': '#AAAAAA',
+    'work': '#b7dec5',
     'food': '#E07060',
 }
 DEFAULT_COLOR = '#CCCCCC'
